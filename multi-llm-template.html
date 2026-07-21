@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Multi-LLM Comparison</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #2a2e37;
+    --text: #e6e8eb;
+    --muted: #8b93a1;
+    --accent: #5b8cff;
+    --openai: #74aa9c;
+    --anthropic: #d97757;
+    --gemini: #4285f4;
+    --mistral: #f7931e;
+    --error: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 24px;
+  }
+  .container { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; font-weight: 600; margin-bottom: 4px; }
+  p.subtitle { color: var(--muted); margin-top: 0; margin-bottom: 20px; font-size: 0.9rem; }
+
+  .config {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  .config-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .config-grid label {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .config-grid input {
+    width: 100%;
+    padding: 8px 10px;
+    background: #0f1115;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 0.85rem;
+  }
+  .prompt-row {
+    display: flex;
+    gap: 10px;
+  }
+  .prompt-row textarea {
+    flex: 1;
+    min-height: 60px;
+    padding: 10px;
+    background: #0f1115;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 0.9rem;
+    resize: vertical;
+  }
+  button#send {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 0 24px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button#send:hover { opacity: 0.9; }
+  button#send:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .card-title { font-weight: 600; font-size: 0.95rem; }
+  .card-status { font-size: 0.75rem; color: var(--muted); margin-left: auto; }
+  .card-body {
+    font-size: 0.87rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: var(--text);
+    overflow-wrap: break-word;
+  }
+  .card-body.placeholder { color: var(--muted); font-style: italic; }
+  .card-body.error { color: var(--error); }
+
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .verdict {
+    display: none;
+    margin-top: 18px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .verdict.visible { display: block; }
+  .verdict h2 {
+    font-size: 0.95rem;
+    margin: 0 0 10px;
+  }
+  .suggestion-list {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .suggestion-list li {
+    font-size: 0.85rem;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .suggestion-list .dot { width: 8px; height: 8px; margin-top: 5px; }
+  .suggestion-label { font-weight: 600; min-width: 90px; }
+  .suggestion-text { color: var(--muted); }
+  .final-verdict {
+    font-size: 0.88rem;
+    line-height: 1.5;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .final-verdict strong { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Multi-LLM Comparison</h1>
+  <p class="subtitle">Send one prompt to four providers and compare responses side by side. API keys are used only in your browser and are never stored or sent anywhere except directly to each provider.</p>
+
+  <div class="config">
+    <div class="config-grid">
+      <div>
+        <label for="key-openai">OpenAI API key</label>
+        <input type="password" id="key-openai" placeholder="sk-..." />
+      </div>
+      <div>
+        <label for="key-anthropic">Anthropic API key</label>
+        <input type="password" id="key-anthropic" placeholder="sk-ant-..." />
+      </div>
+      <div>
+        <label for="key-gemini">Google Gemini API key</label>
+        <input type="password" id="key-gemini" placeholder="AIza..." />
+      </div>
+      <div>
+        <label for="key-mistral">Mistral API key</label>
+        <input type="password" id="key-mistral" placeholder="..." />
+      </div>
+    </div>
+    <div class="prompt-row">
+      <textarea id="prompt" placeholder="Type your prompt here...">Explain what a black hole is in two sentences.</textarea>
+      <button id="send">Send</button>
+    </div>
+  </div>
+
+  <div class="cards" id="cards">
+    <div class="card" id="card-openai">
+      <div class="card-header">
+        <span class="dot" style="background: var(--openai)"></span>
+        <span class="card-title">OpenAI (gpt-4o-mini)</span>
+        <span class="card-status" id="status-openai"></span>
+      </div>
+      <div class="card-body placeholder" id="body-openai">Response will appear here.</div>
+    </div>
+    <div class="card" id="card-anthropic">
+      <div class="card-header">
+        <span class="dot" style="background: var(--anthropic)"></span>
+        <span class="card-title">Anthropic (Claude Sonnet)</span>
+        <span class="card-status" id="status-anthropic"></span>
+      </div>
+      <div class="card-body placeholder" id="body-anthropic">Response will appear here.</div>
+    </div>
+    <div class="card" id="card-gemini">
+      <div class="card-header">
+        <span class="dot" style="background: var(--gemini)"></span>
+        <span class="card-title">Google (Gemini 2.0 Flash)</span>
+        <span class="card-status" id="status-gemini"></span>
+      </div>
+      <div class="card-body placeholder" id="body-gemini">Response will appear here.</div>
+    </div>
+    <div class="card" id="card-mistral">
+      <div class="card-header">
+        <span class="dot" style="background: var(--mistral)"></span>
+        <span class="card-title">Mistral (mistral-small)</span>
+        <span class="card-status" id="status-mistral"></span>
+      </div>
+      <div class="card-body placeholder" id="body-mistral">Response will appear here.</div>
+    </div>
+  </div>
+
+  <div class="verdict" id="verdict">
+    <h2>Comparison</h2>
+    <ul class="suggestion-list" id="suggestion-list"></ul>
+    <div class="final-verdict" id="final-verdict"></div>
+  </div>
+</div>
+
+<script>
+const sendBtn = document.getElementById('send');
+const promptEl = document.getElementById('prompt');
+
+function setStatus(id, text) {
+  document.getElementById('status-' + id).textContent = text;
+}
+function setBody(id, text, isError = false) {
+  const el = document.getElementById('body-' + id);
+  el.textContent = text;
+  el.classList.remove('placeholder', 'error');
+  if (isError) el.classList.add('error');
+}
+function setLoading(id) {
+  const statusEl = document.getElementById('status-' + id);
+  statusEl.innerHTML = '';
+  const spinner = document.createElement('span');
+  spinner.className = 'spinner';
+  statusEl.appendChild(spinner);
+}
+
+// ---- Provider call functions ----
+// Each function takes (apiKey, prompt) and returns the text response.
+// NOTE: Calling these providers directly from the browser generally requires
+// CORS to be open on their end, which not all of them support by default.
+// In practice you may need to proxy these calls through your own backend.
+
+async function callOpenAI(apiKey, prompt) {
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o-mini',
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+  if (!res.ok) throw new Error(`OpenAI error ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content ?? '(no content returned)';
+}
+
+async function callAnthropic(apiKey, prompt) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1000,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+  if (!res.ok) throw new Error(`Anthropic error ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  const textBlock = data.content?.find(b => b.type === 'text');
+  return textBlock?.text ?? '(no content returned)';
+}
+
+async function callGemini(apiKey, prompt) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }]
+      })
+    }
+  );
+  if (!res.ok) throw new Error(`Gemini error ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  return data.candidates?.[0]?.content?.parts?.[0]?.text ?? '(no content returned)';
+}
+
+async function callMistral(apiKey, prompt) {
+  const res = await fetch('https://api.mistral.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: 'mistral-small-latest',
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+  if (!res.ok) throw new Error(`Mistral error ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content ?? '(no content returned)';
+}
+
+// ---- Orchestration ----
+const providers = [
+  { id: 'openai', keyId: 'key-openai', fn: callOpenAI, label: 'OpenAI' },
+  { id: 'anthropic', keyId: 'key-anthropic', fn: callAnthropic, label: 'Anthropic' },
+  { id: 'gemini', keyId: 'key-gemini', fn: callGemini, label: 'Gemini' },
+  { id: 'mistral', keyId: 'key-mistral', fn: callMistral, label: 'Mistral' }
+];
+
+/**
+ * Compares the collected responses, produces a one-line suggestion per
+ * model, and a final verdict string. Purely heuristic (word count,
+ * relative length, presence of errors) - no extra API call required.
+ *
+ * @param {Array<{id: string, label: string, text: string, error: boolean}>} results
+ * @returns {{ suggestions: Record<string, string>, verdict: string }}
+ */
+function compareResponses(results) {
+  const usable = results.filter(r => !r.error && r.text && r.text.trim().length > 0);
+  const suggestions = {};
+
+  if (usable.length === 0) {
+    results.forEach(r => { suggestions[r.id] = 'No usable response (missing key or request failed).'; });
+    return { suggestions, verdict: 'No models returned a usable response, so no verdict can be given.' };
+  }
+
+  const stats = usable.map(r => {
+    const words = r.text.trim().split(/\s+/).filter(Boolean);
+    return {
+      id: r.id,
+      label: r.label,
+      text: r.text,
+      wordCount: words.length,
+      charCount: r.text.length
+    };
+  });
+
+  const avgWords = stats.reduce((sum, s) => sum + s.wordCount, 0) / stats.length;
+  const shortest = stats.reduce((a, b) => (b.wordCount < a.wordCount ? b : a));
+  const longest = stats.reduce((a, b) => (b.wordCount > a.wordCount ? b : a));
+  const mostBalanced = stats.reduce((a, b) =>
+    Math.abs(b.wordCount - avgWords) < Math.abs(a.wordCount - avgWords) ? b : a
+  );
+
+  // Per-model suggestion
+  stats.forEach(s => {
+    let note;
+    if (s.id === shortest.id && shortest.id !== longest.id) {
+      note = `Most concise (${s.wordCount} words) — good for a quick answer.`;
+    } else if (s.id === longest.id && shortest.id !== longest.id) {
+      note = `Most detailed (${s.wordCount} words) — good if you want depth or examples.`;
+    } else if (s.id === mostBalanced.id) {
+      note = `Closest to average length (${s.wordCount} words) — balanced level of detail.`;
+    } else {
+      note = `${s.wordCount} words — similar depth to the others.`;
+    }
+    suggestions[s.id] = note;
+  });
+
+  // Note failed/missing models too
+  results.filter(r => r.error || !r.text || !r.text.trim()).forEach(r => {
+    suggestions[r.id] = 'No usable response (missing key or request failed).';
+  });
+
+  // Final verdict: prefer the most balanced response when responses are
+  // similar in length; call out the tradeoff when they diverge a lot.
+  const spread = longest.wordCount - shortest.wordCount;
+  let verdict;
+  if (stats.length === 1) {
+    verdict = `Only <strong>${stats[0].label}</strong> returned a usable response, so it's the verdict by default.`;
+  } else if (spread <= Math.max(10, avgWords * 0.3)) {
+    verdict = `Responses are similar in length and depth. <strong>${mostBalanced.label}</strong> is a safe default; ` +
+      `check <strong>${longest.label}</strong> if you want the most detail.`;
+  } else {
+    verdict = `Responses diverge noticeably: <strong>${shortest.label}</strong> is the quickest read, while ` +
+      `<strong>${longest.label}</strong> gives the most depth. For most cases, <strong>${mostBalanced.label}</strong> ` +
+      `strikes the best balance.`;
+  }
+
+  return { suggestions, verdict };
+}
+
+function renderVerdict(results) {
+  const { suggestions, verdict } = compareResponses(results);
+
+  const list = document.getElementById('suggestion-list');
+  list.innerHTML = '';
+  results.forEach(r => {
+    const li = document.createElement('li');
+    li.innerHTML = `
+      <span class="dot" style="background: var(--${r.id})"></span>
+      <span class="suggestion-label">${r.label}</span>
+      <span class="suggestion-text">${suggestions[r.id]}</span>
+    `;
+    list.appendChild(li);
+  });
+
+  document.getElementById('final-verdict').innerHTML = `<strong>Verdict:</strong> ${verdict}`;
+  document.getElementById('verdict').classList.add('visible');
+}
+
+async function runAll() {
+  const prompt = promptEl.value.trim();
+  if (!prompt) return;
+
+  sendBtn.disabled = true;
+  sendBtn.textContent = 'Sending...';
+  document.getElementById('verdict').classList.remove('visible');
+
+  const results = await Promise.all(providers.map(async ({ id, keyId, fn, label }) => {
+    const apiKey = document.getElementById(keyId).value.trim();
+    if (!apiKey) {
+      setBody(id, 'No API key provided for this provider.', true);
+      setStatus(id, '');
+      return { id, label, text: '', error: true };
+    }
+    setLoading(id);
+    try {
+      const text = await fn(apiKey, prompt);
+      setBody(id, text);
+      setStatus(id, 'done');
+      return { id, label, text, error: false };
+    } catch (err) {
+      const message = err.message || String(err);
+      setBody(id, message, true);
+      setStatus(id, 'error');
+      return { id, label, text: '', error: true };
+    }
+  }));
+
+  renderVerdict(results);
+
+  sendBtn.disabled = false;
+  sendBtn.textContent = 'Send';
+}
+
+sendBtn.addEventListener('click', runAll);
+</script>
+</body>
+</html>
